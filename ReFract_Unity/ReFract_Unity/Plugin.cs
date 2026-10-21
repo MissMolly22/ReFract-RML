@@ -1,15 +1,16 @@
-﻿using BepInEx;
-using System.Reflection;
-using System.Collections;
-using System.Collections.Concurrent;
+﻿using AmplifyOcclusion;
+using BepInEx;
 using HarmonyLib;
 using InterprocessLib;
 using ReFract.Shared;
 using Renderite.Shared;
 using Renderite.Unity;
+using System.Collections;
+using System.Collections.Concurrent;
+using System.Reflection;
+using System.Reflection.Emit;
 using UnityEngine;
 using UnityEngine.Rendering.PostProcessing;
-using AmplifyOcclusion;
 
 namespace ReFract.Unity;
 
@@ -37,7 +38,7 @@ public class ReFractVolumeTracker : MonoBehaviour
     }
 }
 
-[BepInPlugin("dog.glacier.ReFractUnity", "Re:Fract // Reloaded (for Unity)", "1.0.2")]
+[BepInPlugin("dog.glacier.ReFractUnity", "Re:Fract // Reloaded (for Unity)", "1.1.0")]
 public class Plugin : BaseUnityPlugin
 {
     internal static ReFractConfig BoundConfig { get; private set; } = null!;
@@ -103,7 +104,51 @@ public class Plugin : BaseUnityPlugin
         }
     }
 
-    private static (WeakReference<Camera> Capture, WeakReference<Camera> Source) lastCameraPair = (new WeakReference<Camera>(null), new WeakReference<Camera>(null));
+	[HarmonyPatch(typeof(TextureDisplayBlitter), "Blit", MethodType.Enumerator)]
+	public static class TextureDisplayBlitter_Blit_Patch
+	{
+		public static Shader GetBlitShader(string originalShaderName)
+		{
+			if (Plugin.BoundConfig.ignoreTransparencyOnBlit.Value)
+			{
+				return Shader.Find("Unlit/Texture");
+			}
+
+			return Shader.Find(originalShaderName);
+		}
+
+		[HarmonyTranspiler]
+		public static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions)
+		{
+			bool foundTargetString = false;
+			bool patched = false;
+
+			foreach (var instruction in instructions)
+			{
+				if (!patched && instruction.opcode == OpCodes.Ldstr && instruction.operand is string str && str == "Unlit/Transparent")
+				{
+					foundTargetString = true;
+				}
+
+				if (foundTargetString && instruction.opcode == OpCodes.Call && instruction.operand is MethodInfo method && method.Name == "Find")
+				{
+					instruction.operand = AccessTools.Method(typeof(TextureDisplayBlitter_Blit_Patch), nameof(GetBlitShader));
+					patched = true;
+					foundTargetString = false;
+				}
+
+				yield return instruction;
+			}
+
+			if (!patched)
+			{
+				Debug.LogWarning("[Re:Fract] Transpiler failed to hook Shader.Find in TextureDisplayBlitter.Blit, display mirror option will be ignored");
+			}
+		}
+	}
+
+
+	private static (WeakReference<Camera> Capture, WeakReference<Camera> Source) lastCameraPair = (new WeakReference<Camera>(null), new WeakReference<Camera>(null));
 
     [HarmonyPatch(typeof(CameraRenderer), "Render")]
     public static class CameraRenderer_Patch
@@ -378,7 +423,7 @@ public class Plugin : BaseUnityPlugin
                     }
                     else
                     {
-                        Debug.LogWarning("Could not find the source camera's AO, so we'll set it like the vanilla game");
+                        Debug.LogWarning("[Re:Fract] Could not find the source camera's AO, so we'll set it like the vanilla game");
                         __instance._ao.enabled = enabled;
                     } 
                 }
