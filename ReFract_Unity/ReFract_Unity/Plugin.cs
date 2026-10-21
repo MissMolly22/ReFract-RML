@@ -83,7 +83,12 @@ public class Plugin : BaseUnityPlugin
             _msg.Dispose();
         };
 
-        Debug.Log($"[Re:Fract] Running harmony patches!");
+		BoundConfig.ignoreTransparencyOnBlit.SettingChanged += (sender, args) =>
+		{
+			_mainThreadQueue.Enqueue(() => TextureDisplayBlitter_Blit_Patch.UpdateAllMaterials());
+		};
+
+		Debug.Log($"[Re:Fract] Running harmony patches!");
         Harmony harmony = new Harmony("dog.glacier.ReFractUnity");
         harmony.PatchAll();
     }
@@ -108,43 +113,61 @@ public class Plugin : BaseUnityPlugin
 	[HarmonyPatch(typeof(TextureDisplayBlitter), "Blit", MethodType.Enumerator)]
 	public static class TextureDisplayBlitter_Blit_Patch
 	{
-		public static Shader GetBlitShader(string originalShaderName)
+		private static readonly List<WeakReference<Material>> _trackedMaterials = new();
+
+		public static void UpdateAllMaterials()
 		{
-			if (Plugin.BoundConfig.ignoreTransparencyOnBlit.Value)
+			bool removeAlpha = Plugin.BoundConfig.ignoreTransparencyOnBlit.Value;
+			Shader targetShader = Shader.Find(removeAlpha ? "Unlit/Texture" : "Unlit/Transparent");
+
+			if (targetShader == null) return;
+
+			for (int i = _trackedMaterials.Count - 1; i >= 0; i--)
 			{
-				return Shader.Find("Unlit/Texture");
+				if (_trackedMaterials[i].TryGetTarget(out Material mat) && mat != null)
+				{
+					mat.shader = targetShader;
+				}
+				else
+				{
+					_trackedMaterials.RemoveAt(i); // mat doesnt exist anymore
+				}
 			}
 
-			return Shader.Find(originalShaderName);
+			Debug.Log($"[Re:Fract] Updated {_trackedMaterials.Count} active displays to {(removeAlpha ? "Opaque" : "Transparent")}");
+		}
+
+		public static Material CreateTrackedMaterial(Shader originalShader)
+		{
+			bool removeAlpha = Plugin.BoundConfig.ignoreTransparencyOnBlit.Value;
+			Shader actualShader = removeAlpha ? Shader.Find("Unlit/Texture") : originalShader;
+
+			Material mat = new Material(actualShader);
+			_trackedMaterials.Add(new WeakReference<Material>(mat));
+			return mat;
 		}
 
 		[HarmonyTranspiler]
 		public static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions)
 		{
-			bool foundTargetString = false;
+			var matConstructor = AccessTools.Constructor(typeof(Material), new[] { typeof(Shader) });
+			var replacementMethod = AccessTools.Method(typeof(TextureDisplayBlitter_Blit_Patch), nameof(CreateTrackedMaterial));
+
 			bool patched = false;
 
 			foreach (var instruction in instructions)
 			{
-				if (!patched && instruction.opcode == OpCodes.Ldstr && instruction.operand is string str && str == "Unlit/Transparent")
+				if (!patched && instruction.opcode == OpCodes.Newobj && instruction.operand is MethodBase method && method == matConstructor)
 				{
-					foundTargetString = true;
-				}
-
-				if (foundTargetString && instruction.opcode == OpCodes.Call && instruction.operand is MethodInfo method && method.Name == "Find")
-				{
-					instruction.operand = AccessTools.Method(typeof(TextureDisplayBlitter_Blit_Patch), nameof(GetBlitShader));
+					instruction.opcode = OpCodes.Call;
+					instruction.operand = replacementMethod;
 					patched = true;
-					foundTargetString = false;
 				}
 
 				yield return instruction;
 			}
 
-			if (!patched)
-			{
-				Debug.LogWarning("[Re:Fract] Transpiler failed to hook Shader.Find in TextureDisplayBlitter.Blit, display mirror option will be ignored");
-			}
+			if (!patched) Debug.LogError("[Re:Fract] Transpiler failed to find Material constructor in Blit, display mirror option will be ignored");
 		}
 	}
 
