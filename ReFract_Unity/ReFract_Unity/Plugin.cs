@@ -74,9 +74,10 @@ public class Plugin : BaseUnityPlugin
         _msg = new Messenger("dog.glacier.ReFract", false, "dog.glacier.ReFract");
         _msg.ReceiveObject<ReFractCommand>("SetVariable", HandleSetVariable);
         _msg.SyncConfigEntry(BoundConfig.debugLogging);
-        _msg.SyncConfigEntry(BoundConfig.forceRemoveAlpha);
+		_msg.SyncConfigEntry(BoundConfig.forceRemoveAlpha);
+		_msg.SyncConfigEntry(BoundConfig.ignoreTransparencyOnBlit);
 
-        Application.quitting += () =>
+		Application.quitting += () =>
         {
             Debug.Log("[Re:Fract] Shutting down interprocess!");
             _msg.Dispose();
