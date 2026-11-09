@@ -1,4 +1,5 @@
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using FrooxEngine;
 using HarmonyLib;
 using InterprocessLib;
@@ -7,6 +8,7 @@ using ResoniteModLoader;
 // ResoniteModLoader entry point for Re:Fract // Reloaded.
 // Everything below the "Upstream patch" marker is copied unchanged from ReFract_FrooxEngine/Plugin.cs;
 // this file only swaps the BepisLoader plumbing (BasePlugin, BepInEx config, ManualLogSource) for RML's.
+// One DLL: InterprocessLib is embedded (EmbeddedLibs) and the renderer half is installed by RendererInstaller.
 
 namespace ReFract;
 
@@ -17,7 +19,12 @@ public class ReFractMod : ResoniteMod
     public override string Version => "1.1.0";
     public override string Link => "https://github.com/noblereign/ReFract-ReLoaded";
 
-    // Key names must match the renderer plugin's BepInEx config keys exactly: InterprocessLib syncs them by name.
+    [AutoRegisterConfigKey]
+    internal static readonly ModConfigurationKey<bool> InstallRenderer = new("Install renderer plugin",
+        "Re:Fract's effects run inside the Unity renderer, which RML can't load into. When this is on, ReFract copies BepInEx 5 + Doorstop and its renderer plugin into Resonite's Renderer folder (takes effect the next time Resonite starts). Turning it off disables and removes only the files ReFract added.",
+        () => false);
+
+    // Key names must match the renderer plugin's BepInEx config keys exactly: they are synced by name.
     [AutoRegisterConfigKey]
     internal static readonly ModConfigurationKey<bool> DebugLogging = new("Debug logging",
         "Whether or not to print debug logging. This can make your log files grow incredibly quickly, only enable it if you really need it",
@@ -35,75 +42,100 @@ public class ReFractMod : ResoniteMod
 
     internal static ModConfiguration? Config;
 
-    internal static ReFractMod Instance = null!;
-
     public override void OnEngineInit()
     {
-        Instance = this;
+        // Must come before anything touches InterprocessLib types.
+        EmbeddedLibs.Register();
         Config = GetConfiguration();
 
-        try
-        {
-            Plugin.Log.LogInfo("Preparing interprocess");
-            // Same owner id, authority and queue name as the BepisLoader build, so the stock renderer plugin talks to us.
-            Plugin._messenger = new Messenger("dog.glacier.ReFract", true, "dog.glacier.ReFract");
-            Plugin._messenger.SyncConfigEntry(DebugLogging);
-            Plugin._messenger.SyncConfigEntry(ForceRemoveAlpha);
-            Plugin._messenger.SyncConfigEntry(IgnoreTransparencyOnBlit);
-        }
-        catch (Exception ex)
-        {
-            Plugin.Log.LogError($"Re:Fract could not set up interprocess (is InterprocessLib in rml_libs?): {ex}");
-            return;
-        }
+        RendererInstaller.Sync(Config?.GetValue(InstallRenderer) == true);
+        InstallRenderer.OnChanged += value => RendererInstaller.Sync(value is true);
+
+        if (!Interprocess.Start()) return;
 
         try
         {
             new Harmony("dog.glacier.ReFract").PatchAll(typeof(ReFractMod).Assembly);
-            Engine.Current.OnShutdownRequest += _ =>
-            {
-                Plugin.Log.LogInfo("Shutting down interprocess");
-                Plugin._messenger?.Dispose();
-            };
-            Plugin.Log.LogInfo("Re:Fract is fully loaded!");
+            Msg("Re:Fract is fully loaded!");
         }
         catch (Exception ex)
         {
-            Plugin.Log.LogError($"Re:Fract failed to patch: {ex}");
+            Error($"Re:Fract failed to patch: {ex}");
+        }
+    }
+
+    internal static void LogMsg(string s) => Msg(s);
+    internal static void LogWarn(string s) => Warn(s);
+    internal static void LogErr(string s) => Error(s);
+}
+
+/// <summary>Everything that touches InterprocessLib types lives here, so it only loads after EmbeddedLibs is ready.</summary>
+internal static class Interprocess
+{
+    private static readonly ModConfigurationKey<bool>[] SyncedKeys =
+        { ReFractMod.DebugLogging, ReFractMod.ForceRemoveAlpha, ReFractMod.IgnoreTransparencyOnBlit };
+
+    private static readonly HashSet<ModConfigurationKey> _receiving = new();
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static bool Start()
+    {
+        try
+        {
+            // Same owner id, authority and queue name as the BepisLoader build, so the stock renderer plugin talks to us.
+            var m = new Messenger("dog.glacier.ReFract", true, "dog.glacier.ReFract");
+            Plugin._messenger = m;
+            foreach (var key in SyncedKeys) SyncBool(m, key);
+
+            Engine.Current.OnShutdownRequest += _ => Plugin._messenger?.Dispose();
+        }
+        catch (Exception ex)
+        {
+            ReFractMod.LogErr($"Re:Fract could not set up interprocess: {ex}");
+            return false;
         }
 
-        // SyncConfigEntry only sends on change. Push our settings a few times early on so the renderer, which may
-        // start after or before us, ends up with the RML values (it saves them into its own BepInEx config too).
+        // Changes are only sent when they happen, so push our values a few times early on: the renderer may
+        // start before or after us. It saves them into its own BepInEx config too.
         _ = Task.Run(async () =>
         {
             foreach (var delay in new[] { 5, 15, 45 })
             {
                 await Task.Delay(TimeSpan.FromSeconds(delay));
-                PushConfig();
+                foreach (var key in SyncedKeys) Send(key);
             }
         });
+        return true;
     }
 
-    private static void PushConfig()
+    // Same behaviour as InterprocessLib's RML_Extensions.SyncConfigEntry, without needing that extra DLL.
+    private static void SyncBool(Messenger m, ModConfigurationKey<bool> key)
+    {
+        m.ReceiveValue<bool>(key.Name, value =>
+        {
+            lock (_receiving) _receiving.Add(key);
+            try { ReFractMod.Config?.Set(key, value); }
+            finally { lock (_receiving) _receiving.Remove(key); }
+        });
+        key.OnChanged += _ =>
+        {
+            lock (_receiving) if (_receiving.Contains(key)) return;
+            Send(key);
+        };
+    }
+
+    private static void Send(ModConfigurationKey<bool> key)
     {
         try
         {
-            var m = Plugin._messenger;
-            if (m == null) return;
-            m.SendConfigEntry(DebugLogging);
-            m.SendConfigEntry(ForceRemoveAlpha);
-            m.SendConfigEntry(IgnoreTransparencyOnBlit);
+            if (Plugin._messenger != null && ReFractMod.Config != null)
+                Plugin._messenger.SendValue(key.Name, ReFractMod.Config.GetValue(key));
         }
         catch (Exception ex)
         {
-            Plugin.Log.LogWarning($"Re:Fract could not send settings to the renderer: {ex.Message}");
+            ReFractMod.LogWarn($"Re:Fract could not send '{key.Name}' to the renderer: {ex.Message}");
         }
     }
-
-    internal static void LogMsg(string s) => Msg(s);
-    internal static void LogDbg(string s) => Debug(s);
-    internal static void LogWarn(string s) => Warn(s);
-    internal static void LogErr(string s) => Error(s);
 }
 
 /// <summary>Stands in for BepInEx's ManualLogSource so the upstream code compiles unchanged.</summary>

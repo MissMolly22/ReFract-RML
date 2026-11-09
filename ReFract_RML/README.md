@@ -1,53 +1,60 @@
 # Re:Fract // Reloaded for ResoniteModLoader (RML)
 
-This port runs Re:Fract on classic ResoniteModLoader (`Libraries/ResoniteModLoader.dll`) instead of BepisLoader.
+This is a one-DLL RML build of Re:Fract. You drop `ReFract_RML.dll` into `rml_mods` and turn on one setting. You
+don't need BepisLoader, Gale/Thunderstore or anything in `rml_libs`.
 
-Re:Fract has two halves:
+## Why the mod installs something into the renderer
 
-| Half | Runs in | Loader | Files |
-|---|---|---|---|
-| Engine (dynamic variables → commands) | FrooxEngine (`Renderite.Host`) | **RML** (this project) | `rml_mods/ReFract_RML.dll` |
-| Renderer (Unity post-processing) | Unity renderer (`Renderer/Renderite.Renderer.exe`) | **BepInEx 5** | `Renderer/BepInEx/plugins/ReFract.Unity/ReFract_Unity.dll` (upstream 1.1.0, unchanged) |
+Re:Fract's effects (depth of field, bloom, colour grading…) are Unity post-processing. Since the renderer split,
+Unity runs in its own program, `Renderer/Renderite.Renderer.exe`, and RML only loads into the engine. So Re:Fract
+still needs a small plugin inside the renderer. The renderer's only mod loader is BepInEx 5 started by Doorstop
+(`winhttp.dll`). The old NeosModLoader Re:Fract (BlueCyro) edited Unity objects directly, which only worked while
+Unity ran inside the same program as the engine. It can't be revived.
 
-RML can't load code into the Unity renderer, so the renderer half still needs BepInEx 5. That is a plain BepInEx 5
-install in the `Renderer` folder (Doorstop `winhttp.dll`). It does **not** need BepisLoader, BepisResoniteWrapper or
-RenderiteHook. RenderiteHook only copies the Doorstop files into `Renderer/` and forwards mod-manager launch
-arguments, and a manual install does the same job.
+This DLL carries everything and installs it for you, which is the same job RenderiteHook does for BepisLoader users.
 
-The two halves talk through [InterprocessLib](https://github.com/Nytra/ResoniteInterprocessLib) v3.0.1. It has an
-RML build, and it finds message types by full name, so the RML engine half works with the stock renderer plugin.
+| Inside `ReFract_RML.dll` | Goes to |
+|---|---|
+| Engine half (dynamic variables → renderer commands) | runs from `rml_mods` |
+| InterprocessLib.FrooxEngine 3.0.1 | loaded from inside the DLL. If `rml_libs` already has a copy, that copy is used |
+| Doorstop 4.4.1 (`winhttp.dll`, `doorstop_config.ini`, `.doorstop_version`), from RenderiteHook 1.1.1 | `Renderer/` |
+| BepInEx 5.4.23.3 core, from BepInExRenderer 5.4.233001 | `Renderer/BepInEx/core/` |
+| InterprocessLib.Unity + BepInEx_Extensions 3.0.1 | `Renderer/BepInEx/plugins/InterprocessLib.BepInEx/` |
+| ReFract_Unity 1.1.0 (upstream release, unchanged) | `Renderer/BepInEx/plugins/ReFract.Unity/` |
 
-## Install (game closed)
+## Use
 
-Copy the contents of `dist/ReFract_RML/` into your Resonite folder
-(`C:\Program Files (x86)\Steam\steamapps\common\Resonite\`):
-
-```
-rml_mods/ReFract_RML.dll
-rml_libs/InterprocessLib.FrooxEngine.dll
-rml_libs/InterprocessLib.RML_Extensions.dll
-Renderer/winhttp.dll, doorstop_config.ini, .doorstop_version      (BepInEx 5.4.23.3 win_x64)
-Renderer/BepInEx/core/...                                           (BepInEx 5.4.23.3)
-Renderer/BepInEx/plugins/InterprocessLib.BepInEx/InterprocessLib.Unity.dll (+ BepInEx_Extensions)
-Renderer/BepInEx/plugins/ReFract.Unity/ReFract_Unity.dll
-```
+1. Put `ReFract_RML.dll` in `rml_mods`.
+2. Start Resonite. In the mod's settings (for example ResoniteModSettings), turn on **Install renderer plugin**.
+3. Restart Resonite. The renderer half loads from then on.
 
 To check it worked:
-- `Renderer/BepInEx/LogOutput.log` appears and lists `Re:Fract // Reloaded (for Unity)`.
+- `Renderer/BepInEx/LogOutput.log` appears and lists *Re:Fract // Reloaded (for Unity)*.
 - The Resonite log shows `[ResoniteModLoader/ReFract] Re:Fract is fully loaded!`.
 
-If `Renderer/BepInEx/LogOutput.log` never appears, Doorstop didn't find the preloader. Set an absolute path in
-`Renderer/doorstop_config.ini`:
-`target_assembly=C:\Program Files (x86)\Steam\steamapps\common\Resonite\Renderer\BepInEx\core\BepInEx.Preloader.dll`
-
-To uninstall, delete the files above. Deleting `Renderer/winhttp.dll` alone turns off all renderer modding.
+How the installer behaves:
+- **Ownership:** it only ever changes or deletes files it wrote itself. They are listed in
+  `rml_config/ReFract_RML.installed.txt`.
+- **Existing BepInEx:** if the renderer already has a BepInEx/Doorstop it didn't install, that loader is left
+  alone and only the plugins are added.
+- **Existing ReFract or InterprocessLib:** if another copy of `ReFract_Unity.dll` or `InterprocessLib.Unity.dll` is
+  already in the renderer's plugins (a Gale install, say), that file is skipped.
+- **Turning it off** switches `doorstop_config.ini` to `enabled=false` straight away, then deletes the files. Files
+  the running renderer has locked are removed at the next start. BepInEx's own `config/` and log stay if it ever ran.
+- **Updates:** files are only rewritten when they differ, so a new version of this DLL updates the renderer files
+  at the next start.
 
 ## Settings
 
-The settings are the same three as upstream, shown in RML's config (for example in ResoniteModSettings):
-*Debug logging*, *Always reset alpha channel* and *Ignore alpha when mirroring display*. The key names match the
-renderer plugin's BepInEx keys, so changes sync both ways. The RML values are also pushed to the renderer a few
-times after startup. The renderer stores its copy in `Renderer/BepInEx/config/dog.glacier.ReFractUnity.cfg`.
+| Setting | Default | |
+|---|---|---|
+| Install renderer plugin | off | described above |
+| Debug logging | off | same as upstream |
+| Always reset alpha channel | off | same as upstream |
+| Ignore alpha when mirroring display | off | same as upstream |
+
+The last three use the renderer plugin's BepInEx key names, so they sync both ways. They are also pushed to the
+renderer a few times after startup.
 
 ## Build
 
@@ -55,6 +62,7 @@ times after startup. The renderer stores its copy in `Renderer/BepInEx/config/do
 dotnet build ReFract_RML/ReFract_RML -c Release -p:ResoniteInstallOnBuild=false
 ```
 
-The build uses Remora.Resonite.Sdk (see `global.json`). Only `Plugin.cs` is RML-specific. `CameraHelperFunctions.cs`,
-`Extensions.cs` and `ReFractCommand.cs` are compiled straight from the upstream folders, and the Harmony patch is
-copied unchanged from the upstream `Plugin.cs`.
+The build uses Remora.Resonite.Sdk (`global.json`). The bundled binaries are in `lib/` and `payload/`; see
+`THIRD_PARTY_NOTICES.md`. Only `Plugin.cs`, `EmbeddedLibs.cs` and `RendererInstaller.cs` are RML-specific.
+`CameraHelperFunctions.cs`, `Extensions.cs` and `ReFractCommand.cs` are compiled straight from the upstream folders,
+and the Harmony patch is copied unchanged from the upstream `Plugin.cs`.

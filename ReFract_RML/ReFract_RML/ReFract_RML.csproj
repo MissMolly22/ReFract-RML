@@ -28,16 +28,20 @@
     <ResoniteReference Include="Renderite.Shared" />
   </ItemGroup>
 
-  <!-- InterprocessLib v3.0.1 (Nytra). Both DLLs are installed separately into rml_libs, so they are not copied here. -->
+  <!-- InterprocessLib v3.0.1 (Nytra). Compiled against here, and embedded so no rml_libs install is needed (EmbeddedLibs). -->
   <ItemGroup>
     <Reference Include="InterprocessLib.FrooxEngine">
       <HintPath>..\lib\InterprocessLib.FrooxEngine.dll</HintPath>
       <Private>False</Private>
     </Reference>
-    <Reference Include="InterprocessLib.RML_Extensions">
-      <HintPath>..\lib\InterprocessLib.RML_Extensions.dll</HintPath>
-      <Private>False</Private>
-    </Reference>
+    <EmbeddedResource Include="..\lib\InterprocessLib.FrooxEngine.dll" LogicalName="lib/InterprocessLib.FrooxEngine.dll" />
+  </ItemGroup>
+
+  <!-- Renderer half, written into Resonite's Renderer folder by RendererInstaller when the user turns it on. -->
+  <ItemGroup>
+    <RendererPayload Include="..\payload\Renderer\**\*" />
+    <RendererPayload Include="..\payload\Renderer\.doorstop_version" />
+    <EmbeddedResource Include="@(RendererPayload->Distinct())" LogicalName="payload/Renderer/%(RecursiveDir)%(Filename)%(Extension)" />
   </ItemGroup>
 
   <!-- Reuse the upstream engine-side code unchanged; only the loader entry point (Plugin.cs) is RML-specific. -->
