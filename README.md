@@ -1,4 +1,11 @@
 # Re:Fract // Reloaded
+
+> [!NOTE]
+> **This is an unofficial ResoniteModLoader (RML) port** by Miss Molly. It's a single DLL: you don't need BepisLoader.
+> Install instructions, how it works and credits are in **[ReFract_RML/README.md](ReFract_RML/README.md)**.
+> Everything below is the original Re:Fract // Reloaded README, kept for reference (its install steps are for the
+> BepisLoader version).
+
 [![Thunderstore Badge](https://modding.resonite.net/assets/available-on-thunderstore.svg)](https://thunderstore.io/c/resonite/p/Noble/ReFract_Reloaded/)
 
 A [Resonite](https://resonite.com/) mod which exposes the Unity Post Processing stack to Resonite cameras.
