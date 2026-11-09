@@ -28,6 +28,9 @@ This DLL carries everything and installs it for you, which is the same job Rende
 2. Start Resonite. In the mod's settings (for example ResoniteModSettings), turn on **Install renderer plugin**.
 3. Restart Resonite. The renderer half loads from then on.
 
+**Linux / Steam Deck (Proton):** Doorstop only loads if Wine uses its `winhttp.dll`. Add this to Resonite's Steam
+launch options: `WINEDLLOVERRIDES="winhttp=n,b" %command%`. Windows needs nothing extra.
+
 To check it worked:
 - `Renderer/BepInEx/LogOutput.log` appears and lists *Re:Fract // Reloaded (for Unity)*.
 - The Resonite log shows `[ResoniteModLoader/ReFract] Re:Fract is fully loaded!`.
