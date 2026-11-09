@@ -1,0 +1,50 @@
+<Project Sdk="Remora.Resonite.Sdk">
+
+  <!--
+    ResoniteModLoader (RML) build of the FrooxEngine half of Re:Fract // Reloaded.
+    The renderer half (ReFract_Unity) is unchanged: it still runs as a BepInEx 5 plugin inside the Unity renderer,
+    because RML only loads into the FrooxEngine process.
+  -->
+  <PropertyGroup>
+    <ResoniteProjectType>mod</ResoniteProjectType>
+    <!-- Classic RML loaded through Libraries/ResoniteModLoader.dll. Plain "ResoniteModLoader" would mean MonkeyLoader's compatibility pack. -->
+    <ResoniteTargetModLoader>ResoniteModLoaderStandalone</ResoniteTargetModLoader>
+    <ResonitePath Condition="'$(ResonitePath)' == ''">C:\Program Files (x86)\Steam\steamapps\common\Resonite</ResonitePath>
+    <ResoniteInstallOnBuild Condition="'$(ResoniteInstallOnBuild)' == ''">true</ResoniteInstallOnBuild>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <AssemblyName>ReFract_RML</AssemblyName>
+    <RootNamespace>ReFract</RootNamespace>
+    <Version>1.1.0</Version>
+    <Authors>Noble, yosh, pocoworks, Cyro (RML port: Miss-Molly)</Authors>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <!-- The reused upstream code has a few nullable warnings; they are harmless. -->
+    <NoWarn>$(NoWarn);CS8600;CS8601;CS8602;CS8603;CS8604;CS8605;CS8618;CS8625</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ResoniteReference Include="FrooxEngine" />
+    <ResoniteReference Include="Elements.Core" />
+    <ResoniteReference Include="Renderite.Shared" />
+  </ItemGroup>
+
+  <!-- InterprocessLib v3.0.1 (Nytra). Both DLLs are installed separately into rml_libs, so they are not copied here. -->
+  <ItemGroup>
+    <Reference Include="InterprocessLib.FrooxEngine">
+      <HintPath>..\lib\InterprocessLib.FrooxEngine.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
+    <Reference Include="InterprocessLib.RML_Extensions">
+      <HintPath>..\lib\InterprocessLib.RML_Extensions.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
+  </ItemGroup>
+
+  <!-- Reuse the upstream engine-side code unchanged; only the loader entry point (Plugin.cs) is RML-specific. -->
+  <ItemGroup>
+    <Compile Include="..\..\ReFract_Shared\ReFractCommand.cs" Link="Shared\ReFractCommand.cs" />
+    <Compile Include="..\..\ReFract_FrooxEngine\ReFract_FrooxEngine\CameraHelperFunctions.cs" Link="Upstream\CameraHelperFunctions.cs" />
+    <Compile Include="..\..\ReFract_FrooxEngine\ReFract_FrooxEngine\Extensions.cs" Link="Upstream\Extensions.cs" />
+  </ItemGroup>
+
+</Project>

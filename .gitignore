@@ -402,3 +402,6 @@ FodyWeavers.xsd
 
 # build folder lol
 build/
+
+# RML port: assembled install folder
+dist/
