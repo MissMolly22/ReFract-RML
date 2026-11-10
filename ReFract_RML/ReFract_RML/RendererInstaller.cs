@@ -22,6 +22,7 @@ internal static class RendererInstaller
     private const string DoorstopDll = "winhttp.dll";
     private const string DoorstopIni = "doorstop_config.ini";
     private const string OwnsLoaderLine = "#owns_loader";
+    private const string OldSuffix = ".refract-old";
 
     private static readonly object _gate = new();
 
@@ -137,6 +138,15 @@ internal static class RendererInstaller
                 manifest.Files.Remove(rel);
                 removed++;
             }
+            else if (!rel.EndsWith(OldSuffix, StringComparison.Ordinal) && TryMoveAside(path))
+            {
+                // A loaded DLL (winhttp.dll is always loaded, since the renderer starts before mods) can't be deleted,
+                // but Windows lets it be renamed. Doorstop is then gone at the next start, and the renamed file is
+                // deleted on a later start.
+                manifest.Files.Remove(rel);
+                manifest.Files.Add(rel + OldSuffix);
+                removed++;
+            }
         }
 
         // Only empty folders go; BepInEx's own config/logs (if it ran) stay.
@@ -202,6 +212,19 @@ internal static class RendererInstaller
     private static bool TryDelete(string path)
     {
         try { if (File.Exists(path)) File.Delete(path); return true; }
+        catch (IOException) { return false; }
+        catch (UnauthorizedAccessException) { return false; }
+    }
+
+    private static bool TryMoveAside(string path)
+    {
+        try
+        {
+            var aside = path + OldSuffix;
+            if (File.Exists(aside)) File.Delete(aside);
+            File.Move(path, aside);
+            return true;
+        }
         catch (IOException) { return false; }
         catch (UnauthorizedAccessException) { return false; }
     }
