@@ -17,7 +17,7 @@ public class ReFractMod : ResoniteMod
     public override string Name => "ReFract";
     public override string Author => "Noble, yosh, pocoworks, Cyro (RML port: Miss-Molly)";
     public override string Version => "1.1.0";
-    public override string Link => "https://github.com/noblereign/ReFract-ReLoaded";
+    public override string Link => "https://github.com/MissMolly22/ReFract-RML";
 
     [AutoRegisterConfigKey]
     internal static readonly ModConfigurationKey<bool> InstallRenderer = new("Install renderer plugin",
