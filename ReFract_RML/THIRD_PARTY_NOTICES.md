@@ -1,6 +1,7 @@
 # Third-party components bundled in ReFract_RML.dll
 
-All are included unmodified.
+All are included unmodified, except ReFract_Unity.dll, which is built from this repository with one change: it uses a
+per-session queue name. Doorstop's `doorstop_config.ini` starts ReFract_Gate.dll (this repository) instead of BepInEx.
 
 | Component | Version | Source | License |
 |---|---|---|---|

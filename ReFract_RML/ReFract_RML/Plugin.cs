@@ -21,23 +21,23 @@ public class ReFractMod : ResoniteMod
 
     [AutoRegisterConfigKey]
     internal static readonly ModConfigurationKey<bool> InstallRenderer = new("Install renderer plugin",
-        "Re:Fract's effects run inside the Unity renderer, which RML can't load into. When this is on, ReFract copies BepInEx 5 + Doorstop and its renderer plugin into Resonite's Renderer folder (takes effect the next time Resonite starts). Turning it off disables and removes only the files ReFract added.",
+        "Turns ReFract's camera effects on. Restart Resonite after changing this. Off removes everything ReFract added.",
         () => false);
 
     // Key names must match the renderer plugin's BepInEx config keys exactly: they are synced by name.
     [AutoRegisterConfigKey]
     internal static readonly ModConfigurationKey<bool> DebugLogging = new("Debug logging",
-        "Whether or not to print debug logging. This can make your log files grow incredibly quickly, only enable it if you really need it",
+        "Detailed logs for troubleshooting. Logs grow fast, so leave it off normally.",
         () => false);
 
     [AutoRegisterConfigKey]
     internal static readonly ModConfigurationKey<bool> ForceRemoveAlpha = new("Always reset alpha channel",
-        "By default, Re:Fract embeds the depth data of photos in the alpha channel. If you're using a camera without the option to disable that behavior, you can force it to happen here.",
+        "Makes every photo fully opaque. ReFract normally stores depth in a photo's transparency.",
         () => false);
 
     [AutoRegisterConfigKey]
     internal static readonly ModConfigurationKey<bool> IgnoreTransparencyOnBlit = new("Ignore alpha when mirroring display",
-        "Uses a different shader that ignores transparency for the 'Mirror to Display' option on the Streaming Camera.",
+        "Streaming Camera's Mirror to Display ignores transparency.",
         () => false);
 
     internal static ModConfiguration? Config;
@@ -82,8 +82,11 @@ internal static class Interprocess
     {
         try
         {
-            // Same owner id, authority and queue name as the BepisLoader build, so the stock renderer plugin talks to us.
-            var m = new Messenger("dog.glacier.ReFract", true, "dog.glacier.ReFract");
+            // Same owner id and authority as the BepisLoader build. The queue name is per session when the renderer
+            // plugin running now is this DLL's own build; otherwise it is the stock fixed name.
+            var queueName = QueueName();
+            ReFractMod.LogMsg($"Re:Fract is using queue {queueName}");
+            var m = new Messenger("dog.glacier.ReFract", true, queueName);
             Plugin._messenger = m;
             foreach (var key in SyncedKeys) SyncBool(m, key);
 
@@ -106,6 +109,30 @@ internal static class Interprocess
             }
         });
         return true;
+    }
+
+    /// <summary>
+    /// The stock plugins share one fixed queue name across every launch, so a process left over from an earlier
+    /// launch can feed stale messages into a new session. Our renderer build appends the game's own per-session
+    /// renderer queue name (passed to the renderer as -QueueName), which the engine keeps in RenderSystem.
+    /// </summary>
+    private static string QueueName()
+    {
+        const string baseName = "dog.glacier.ReFract";
+        if (!RendererInstaller.RendererPluginIsCurrent) return baseName;
+        try
+        {
+            var rs = Engine.Current?.RenderSystem;
+            var host = rs == null ? null : AccessTools.Field(typeof(RenderSystem), "_messagingHost")?.GetValue(rs);
+            if (host?.GetType().GetProperty("QueueName")?.GetValue(host) is string name && name.Length > 0)
+                return baseName + "-" + name;
+            ReFractMod.LogWarn("Couldn't read the renderer's queue name; Re:Fract may not reach the renderer this session.");
+        }
+        catch (Exception ex)
+        {
+            ReFractMod.LogWarn($"Couldn't read the renderer's queue name: {ex.Message}");
+        }
+        return baseName;
     }
 
     // Same behaviour as InterprocessLib's RML_Extensions.SyncConfigEntry, without needing that extra DLL.

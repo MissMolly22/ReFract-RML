@@ -14,6 +14,8 @@ namespace ReFract;
 /// - If another copy of InterprocessLib.Unity or ReFract_Unity is already in the renderer's plugins, ours is skipped.
 /// - Files the running renderer has locked are retried at the next start. Turning off always works at once, because
 ///   doorstop_config.ini is switched to enabled=false before anything is deleted.
+/// - Doorstop starts ReFract_Gate (BepInEx/core), not BepInEx. The gate only starts BepInEx when this renderer's
+///   engine was launched with ResoniteModLoader, so removing that launch option gives a vanilla renderer.
 /// </summary>
 internal static class RendererInstaller
 {
@@ -23,8 +25,17 @@ internal static class RendererInstaller
     private const string DoorstopIni = "doorstop_config.ini";
     private const string OwnsLoaderLine = "#owns_loader";
     private const string OldSuffix = ".refract-old";
+    private const string GateLog = "ReFract_Gate.log";
+
+    private const string OwnRendererPlugin = "BepInEx/plugins/ReFract.Unity/ReFract_Unity.dll";
 
     private static readonly object _gate = new();
+
+    /// <summary>
+    /// True when the renderer plugin on disk at startup was already this DLL's own build. The renderer starts before
+    /// mods load, so that is the build running in this session, and it uses the per-session queue name.
+    /// </summary>
+    public static bool RendererPluginIsCurrent { get; private set; }
 
     public static void Sync(bool enabled)
     {
@@ -54,6 +65,7 @@ internal static class RendererInstaller
     private static void Install(string rendererDir, Manifest manifest)
     {
         var payload = PayloadFiles();
+        DeleteMovedAside(rendererDir, manifest);
         bool foreignLoader = File.Exists(Path.Combine(rendererDir, DoorstopDll)) && !manifest.OwnsLoader;
         if (foreignLoader)
             ReFractMod.LogMsg("The renderer already has BepInEx/Doorstop that ReFract didn't install. Leaving it alone and only adding the plugins.");
@@ -77,6 +89,7 @@ internal static class RendererInstaller
             if (File.Exists(dest) && File.ReadAllBytes(dest).AsSpan().SequenceEqual(bytes))
             {
                 manifest.Files.Add(rel);
+                if (rel == OwnRendererPlugin) RendererPluginIsCurrent = true;
                 continue;
             }
 
@@ -85,7 +98,18 @@ internal static class RendererInstaller
                 Directory.CreateDirectory(Path.GetDirectoryName(dest)!);
                 var tmp = dest + ".refract-tmp";
                 File.WriteAllBytes(tmp, bytes);
-                File.Move(tmp, dest, overwrite: true);
+                try
+                {
+                    File.Move(tmp, dest, overwrite: true);
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                {
+                    // The running renderer has this file loaded. A loaded file can't be replaced, but it can be
+                    // renamed, so move it aside and put the new one in its place for the next start.
+                    if (!File.Exists(dest) || !TryMoveAside(dest)) throw;
+                    manifest.Files.Add(rel + OldSuffix);
+                    File.Move(tmp, dest);
+                }
                 manifest.Files.Add(rel);
                 written++;
             }
@@ -148,6 +172,9 @@ internal static class RendererInstaller
                 removed++;
             }
         }
+
+        // The gate's one-line-per-decision log belongs to our loader too.
+        if (manifest.OwnsLoader) TryDelete(ToPath(rendererDir, GateLog));
 
         // Only empty folders go; BepInEx's own config/logs (if it ran) stay.
         foreach (var dir in new[] { "BepInEx/plugins/ReFract.Unity", "BepInEx/plugins/InterprocessLib.BepInEx", "BepInEx/core", "BepInEx/plugins", "BepInEx" })
@@ -214,6 +241,14 @@ internal static class RendererInstaller
         try { if (File.Exists(path)) File.Delete(path); return true; }
         catch (IOException) { return false; }
         catch (UnauthorizedAccessException) { return false; }
+    }
+
+    /// <summary>Deletes files moved aside on an earlier start; they are no longer loaded by anything.</summary>
+    private static void DeleteMovedAside(string rendererDir, Manifest manifest)
+    {
+        foreach (var rel in manifest.Files.Where(f => f.EndsWith(OldSuffix, StringComparison.Ordinal)).ToList())
+            if (TryDelete(ToPath(rendererDir, rel)))
+                manifest.Files.Remove(rel);
     }
 
     private static bool TryMoveAside(string path)

@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Tiny Doorstop target for the renderer. Doorstop runs it first thing in Renderite.Renderer.exe; it only hands off
+    to BepInEx when this renderer's engine was started with ResoniteModLoader and ReFract_RML.dll is in rml_mods.
+    Otherwise it returns and the renderer runs vanilla, so removing the launch option removes all renderer mods.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net472</TargetFramework>
+    <LangVersion>12</LangVersion>
+    <Nullable>enable</Nullable>
+    <AssemblyName>ReFract_Gate</AssemblyName>
+    <RootNamespace>Doorstop</RootNamespace>
+    <Version>1.0.0</Version>
+    <Deterministic>true</Deterministic>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <DebugType>none</DebugType>
+  </PropertyGroup>
+
+</Project>

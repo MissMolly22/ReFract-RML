@@ -19,8 +19,9 @@ This DLL carries everything and installs it for you, which is the same job Rende
 | InterprocessLib.FrooxEngine 3.0.1 | loaded from inside the DLL. If `rml_libs` already has a copy, that copy is used |
 | Doorstop 4.4.1 (`winhttp.dll`, `doorstop_config.ini`, `.doorstop_version`), from RenderiteHook 1.1.1 | `Renderer/` |
 | BepInEx 5.4.23.3 core, from BepInExRenderer 5.4.233001 | `Renderer/BepInEx/core/` |
+| ReFract_Gate (built from `ReFract_Gate/`), which Doorstop starts instead of BepInEx | `Renderer/BepInEx/core/` |
 | InterprocessLib.Unity + BepInEx_Extensions 3.0.1 | `Renderer/BepInEx/plugins/InterprocessLib.BepInEx/` |
-| ReFract_Unity 1.1.0 (upstream release, unchanged) | `Renderer/BepInEx/plugins/ReFract.Unity/` |
+| ReFract_Unity 1.1.0 (upstream, rebuilt to use a per-session queue name) | `Renderer/BepInEx/plugins/ReFract.Unity/` |
 
 ## Use
 
@@ -32,8 +33,15 @@ This DLL carries everything and installs it for you, which is the same job Rende
 launch options: `WINEDLLOVERRIDES="winhttp=n,b" %command%`. Windows needs nothing extra.
 
 To check it worked:
+- `Renderer/ReFract_Gate.log` says *Loading mods.*
 - `Renderer/BepInEx/LogOutput.log` appears and lists *Re:Fract // Reloaded (for Unity)*.
 - The Resonite log shows `[ResoniteModLoader/ReFract] Re:Fract is fully loaded!`.
+
+**Playing vanilla:** remove `-LoadAssembly Libraries/ResoniteModLoader.dll` from the launch options and the renderer
+runs without BepInEx too. Doorstop starts the small `ReFract_Gate.dll`, which finds this renderer's engine and starts
+BepInEx only if that engine was launched with ResoniteModLoader and `rml_mods` has `ReFract_RML.dll`. Each decision is
+written to `Renderer/ReFract_Gate.log`. If the gate can't find the engine (possible under Proton), it loads BepInEx
+as before.
 
 How the installer behaves:
 - **Ownership:** it only ever changes or deletes files it wrote itself. They are listed in

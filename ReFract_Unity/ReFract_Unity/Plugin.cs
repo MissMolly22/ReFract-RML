@@ -71,7 +71,9 @@ public class Plugin : BaseUnityPlugin
         Debug.Log($"[Re:Fract] Binding configs");
         BoundConfig = new ReFractConfig(base.Config);
         Debug.Log($"[Re:Fract] Setting up interprocess");
-        _msg = new Messenger("dog.glacier.ReFract", false, "dog.glacier.ReFract");
+        var queueName = SessionQueueName();
+        Debug.Log($"[Re:Fract] Using queue {queueName}");
+        _msg = new Messenger("dog.glacier.ReFract", false, queueName);
         _msg.ReceiveObject<ReFractCommand>("SetVariable", HandleSetVariable);
         _msg.SyncConfigEntry(BoundConfig.debugLogging);
 		_msg.SyncConfigEntry(BoundConfig.forceRemoveAlpha);
@@ -93,6 +95,24 @@ public class Plugin : BaseUnityPlugin
         harmony.PatchAll();
     }
 
+
+    /// <summary>
+    /// RML port: a queue name that is unique to this game session. The engine passes the renderer its own queue
+    /// name as -QueueName, and the RML engine half reads the same name from RenderSystem, so both sides agree without
+    /// parsing it. A fixed name was shared by every launch, so a leftover process from an earlier launch could feed
+    /// stale messages into a new session.
+    /// </summary>
+    private static string SessionQueueName()
+    {
+        const string baseName = "dog.glacier.ReFract";
+        var args = Environment.GetCommandLineArgs();
+        for (int i = 0; i < args.Length - 1; i++)
+        {
+            if (args[i].TrimStart('-', '/').Equals("QueueName", StringComparison.OrdinalIgnoreCase) && args[i + 1].Length > 0)
+                return baseName + "-" + args[i + 1];
+        }
+        return baseName;
+    }
 
     void Update()
     {
