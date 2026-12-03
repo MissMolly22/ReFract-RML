@@ -74,6 +74,8 @@ dotnet build ReFract_RML/ReFract_RML -c Release -p:ResoniteInstallOnBuild=false
 ```
 
 The build uses Remora.Resonite.Sdk (`global.json`). The bundled binaries are in `lib/` and `payload/`; see
-`THIRD_PARTY_NOTICES.md`. Only `Plugin.cs`, `EmbeddedLibs.cs` and `RendererInstaller.cs` are RML-specific.
+`THIRD_PARTY_NOTICES.md`. Only `Plugin.cs`, `EmbeddedLibs.cs`, `RendererInstaller.cs` and `ReFract_Gate/` are
+RML-specific. The renderer plugin in `payload/` is built from `ReFract_Unity/` (changed only to use a per-session
+queue name).
 `CameraHelperFunctions.cs`, `Extensions.cs` and `ReFractCommand.cs` are compiled straight from the upstream folders,
 and the Harmony patch is copied unchanged from the upstream `Plugin.cs`.
