@@ -40,6 +40,11 @@ public class ReFractMod : ResoniteMod
         "Streaming Camera's Mirror to Display ignores transparency.",
         () => false);
 
+    [AutoRegisterConfigKey]
+    internal static readonly ModConfigurationKey<bool> FocusUnlitAndText = new("Focus on unlit and text",
+        "Depth of field focuses unlit parts, nametags and text by their real distance.",
+        () => true);
+
     internal static ModConfiguration? Config;
 
     public override void OnEngineInit()
@@ -73,7 +78,7 @@ public class ReFractMod : ResoniteMod
 internal static class Interprocess
 {
     private static readonly ModConfigurationKey<bool>[] SyncedKeys =
-        { ReFractMod.DebugLogging, ReFractMod.ForceRemoveAlpha, ReFractMod.IgnoreTransparencyOnBlit };
+        { ReFractMod.DebugLogging, ReFractMod.ForceRemoveAlpha, ReFractMod.IgnoreTransparencyOnBlit, ReFractMod.FocusUnlitAndText };
 
     private static readonly HashSet<ModConfigurationKey> _receiving = new();
 
@@ -89,6 +94,7 @@ internal static class Interprocess
             var m = new Messenger("dog.glacier.ReFract", true, queueName);
             Plugin._messenger = m;
             foreach (var key in SyncedKeys) SyncBool(m, key);
+            FocusHelper.Start();
 
             Engine.Current.OnShutdownRequest += _ => Plugin._messenger?.Dispose();
         }

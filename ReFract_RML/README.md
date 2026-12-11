@@ -63,9 +63,31 @@ How the installer behaves:
 | Debug logging | off | same as upstream |
 | Always reset alpha channel | off | same as upstream |
 | Ignore alpha when mirroring display | off | same as upstream |
+| Focus on unlit and text | on | added by this port, see below |
 
-The last three use the renderer plugin's BepInEx key names, so they sync both ways. They are also pushed to the
+The last four use the renderer plugin's BepInEx key names, so they sync both ways. They are also pushed to the
 renderer a few times after startup.
+
+## Added by this port
+
+**Focus on unlit and text.** Depth of field judges distance from the camera's depth texture, and Unity leaves out
+everything drawn after render queue 2500. Resonite draws every unlit material later than that (even solid ones),
+and text, UI and see-through materials later still, so nametags, badges and unlit avatar parts were blurred as if
+they were part of the background. For cameras with depth of field on, the renderer plugin now redraws those into
+the depth texture just before post-processing:
+- solid and cutout unlit, and anything else that already writes depth;
+- text and UI, which cut out their own empty space, so only the letters and visible panels count;
+- alpha-blended unlit pictures with a texture (badges, icons), cut out at the material's alpha cutoff. For these the
+  RML half keeps one tiny local material in Userspace (never synced or saved) so that Resonite's cutout unlit
+  shader stays loaded, and tells the renderer which shader it is.
+
+Glass, particles and additive glows stay out: they have no single distance. Only deferred cameras (Resonite's
+default) are affected, and nothing changes for cameras without depth of field or with the setting off. Everything
+happens on the PC taking the picture, so only the photographer needs the mod.
+
+**Cameras that are off when a world loads.** Upstream waited five frames for a camera to appear and then dropped
+its settings, so a camera that was switched off (or not created yet) when its world loaded had no effects until a
+setting changed. The settings are now kept and retried about once a second until the camera appears.
 
 ## Build
 

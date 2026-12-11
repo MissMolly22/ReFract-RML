@@ -31,6 +31,15 @@ vanilla as well.
 
 To remove the port completely, turn **Install renderer plugin** off, restart Resonite, then delete the DLL.
 
+## Added by this port
+
+- **Focus on unlit and text** (setting, on by default): depth of field now focuses unlit materials, nametags, badges
+  and text at their real distance, instead of blurring them like the background behind them.
+- Cameras that are switched off when a world loads get their effects once they're switched on, instead of losing
+  them until a setting changes.
+
+Details are in [ReFract_RML/README.md](ReFract_RML/README.md#added-by-this-port).
+
 ## Known issue
 
 Spawning "DeliciousCam Re:Fract by orange" closes the renderer, even on a vanilla install. It's a Resonite bug,

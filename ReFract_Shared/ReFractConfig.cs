@@ -10,6 +10,7 @@ class ReFractConfig
     public readonly ConfigEntry<bool> debugLogging;
     public readonly ConfigEntry<bool> forceRemoveAlpha;
     public readonly ConfigEntry<bool> ignoreTransparencyOnBlit;
+    public readonly ConfigEntry<bool> focusUnlitAndText;
 
     public ReFractConfig(ConfigFile cfg)
     {
@@ -32,6 +33,12 @@ class ReFractConfig
 			"Ignore alpha when mirroring display",                     // Key of this config
 			false,                    // Default value
 			"Uses a different shader that ignores transparency for the 'Mirror to Display' option on the Streaming Camera."    // Description
+		);
+		focusUnlitAndText = cfg.Bind(
+			"General",
+			"Focus on unlit and text",
+			true,
+			"Depth of field focuses unlit parts, nametags and text by their real distance."
 		);
 
 		ClearOrphanedEntries(cfg);

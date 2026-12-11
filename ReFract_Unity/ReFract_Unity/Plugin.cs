@@ -78,6 +78,9 @@ public class Plugin : BaseUnityPlugin
         _msg.SyncConfigEntry(BoundConfig.debugLogging);
 		_msg.SyncConfigEntry(BoundConfig.forceRemoveAlpha);
 		_msg.SyncConfigEntry(BoundConfig.ignoreTransparencyOnBlit);
+		_msg.SyncConfigEntry(BoundConfig.focusUnlitAndText);
+		_msg.ReceiveValue<int>("FocusClipShader", id => _mainThreadQueue.Enqueue(() => FocusDepth.SetClipShader(id)));
+		FocusDepth.Init();
 
 		Application.quitting += () =>
         {
@@ -120,6 +123,8 @@ public class Plugin : BaseUnityPlugin
         {
             action();
         }
+        RetryPending();
+        FocusDepth.Tick();
     }
 
     private static void DoDebugLog(string input)
@@ -506,12 +511,8 @@ public class Plugin : BaseUnityPlugin
             
             if (rtAsset?.Texture == null)
             {
-                // If texture is missing, we can't do anything yet.
-                // If it was an alpha command, we also couldn't set the flag, so we wait.
-                if (command.IsRemoveAlphaCommand)
-                {
-                    StartCoroutine(WaitForCameraAndApply(command));
-                }
+                // RML port: the texture doesn't exist yet. Keep the command until it and its camera do.
+                QueuePending(command);
                 return;
             }
             DoDebugLog($"[Re:Fract] Found render texture asset for {command.RenderTextureId}");
@@ -519,8 +520,10 @@ public class Plugin : BaseUnityPlugin
             cameras = FindCamerasRenderingTo(rtAsset.Texture);
             if (cameras.Count == 0)
             {
-                Debug.LogWarning($"[Re:Fract] ...but no camera was found. Waiting a few frames...");
-                StartCoroutine(WaitForCameraAndApply(command));
+                // RML port: a camera that is switched off (or not created yet) isn't found. This used to wait five
+                // frames and give up, so a camera that was off when the world loaded never got its effects.
+                DoDebugLog($"[Re:Fract] No camera renders to {command.RenderTextureId} yet; keeping the setting until one does.");
+                QueuePending(command);
                 return;
             }
             _cameraCache[command.RenderTextureId] = cameras;
@@ -559,38 +562,55 @@ public class Plugin : BaseUnityPlugin
         }
     }
 
-    private IEnumerator WaitForCameraAndApply(ReFractCommand command)
+    // RML port: settings for cameras that don't exist or are switched off yet, by render texture id, latest per
+    // setting. Retried about once a second; dropped if their render texture stays gone for a minute.
+    private sealed class Pending
     {
-        for (int i = 0; i < 5; i++)
-            yield return null;
+        public readonly List<ReFractCommand> Commands = new();
+        public float MissingSince = -1f;
+    }
+    private readonly Dictionary<int, Pending> _pending = new();
+    private readonly List<int> _pendingDone = new();
+    private float _nextPendingCheck;
 
-        var rtAsset = RenderingManager.Instance.RenderTextures.GetAsset(command.RenderTextureId);
-        if (rtAsset?.Texture == null) yield break;
+    private void QueuePending(ReFractCommand command)
+    {
+        if (!_pending.TryGetValue(command.RenderTextureId, out var p))
+            _pending[command.RenderTextureId] = p = new Pending();
+        int same = p.Commands.FindIndex(c => c.IsRemoveAlphaCommand == command.IsRemoveAlphaCommand
+            && c.ComponentName == command.ComponentName && c.ParameterName == command.ParameterName);
+        if (same >= 0) p.Commands[same] = command;
+        else p.Commands.Add(command);
+    }
 
-        // Handle Alpha Command late
-        if (command.IsRemoveAlphaCommand)
+    private void RetryPending()
+    {
+        if (_pending.Count == 0 || Time.unscaledTime < _nextPendingCheck) return;
+        _nextPendingCheck = Time.unscaledTime + 1f;
+        foreach (var pair in _pending)
         {
-            _removeAlphaCameras[rtAsset.Texture.GetInstanceID()] = command.BoolValue;
-        }
-
-        var cameras = FindCamerasRenderingTo(rtAsset.Texture);
-        if (cameras.Count > 0)
-        {
-            _cameraCache[command.RenderTextureId] = cameras;
-            DoDebugLog($"[Re:Fract] Found {cameras.Count} cameras after waiting.");
-            foreach (var camera in cameras)
+            var texture = RenderingManager.Instance.RenderTextures.GetAsset(pair.Key)?.Texture;
+            if (texture == null)
             {
-                EnsurePostProcessVolume(camera);
-                if (!command.IsRemoveAlphaCommand)
-                {
-                    ApplyCommand(camera, command);
-                }
+                if (pair.Value.MissingSince < 0f) pair.Value.MissingSince = Time.unscaledTime;
+                else if (Time.unscaledTime - pair.Value.MissingSince > 60f) _pendingDone.Add(pair.Key);
+                continue;
             }
+            pair.Value.MissingSince = -1f;
+            var cameras = FindCamerasRenderingTo(texture, quiet: true);
+            if (cameras.Count == 0) continue;
+            DoDebugLog($"[Re:Fract] Camera for {pair.Key} appeared; applying {pair.Value.Commands.Count} kept settings.");
+            _cameraCache[pair.Key] = cameras;
+            _pendingDone.Add(pair.Key);
         }
-        else
+        foreach (int id in _pendingDone)
         {
-            Debug.LogWarning($"[Re:Fract] ...still no camera found after waiting.");
+            if (!_pending.TryGetValue(id, out var p)) continue;
+            _pending.Remove(id);
+            if (_cameraCache.ContainsKey(id))
+                foreach (var command in p.Commands) HandleSetVariableInternal(command);
         }
+        _pendingDone.Clear();
     }
 
     private void EnsurePostProcessVolume(Camera camera)
@@ -844,7 +864,7 @@ public class Plugin : BaseUnityPlugin
         }
     }
 
-    private static List<UnityEngine.Camera> FindCamerasRenderingTo(RenderTexture target)
+    private static List<UnityEngine.Camera> FindCamerasRenderingTo(RenderTexture target, bool quiet = false)
     {
         DoDebugLog($"[Re:Fract] Searching for RenderTexture {(target ? target.name : "NULL TARGET")} @ {(target ? target.GetInstanceID() : "N/A")}");
         Camera[] allCameras = FindObjectsOfType<Camera>();
@@ -859,7 +879,7 @@ public class Plugin : BaseUnityPlugin
             }
         }
 
-        if (foundCameras.Count == 0) Debug.LogWarning("[Re:Fract] No camera found rendering to the specified RenderTexture.");
+        if (foundCameras.Count == 0 && !quiet) DoDebugLog("[Re:Fract] No camera found rendering to the specified RenderTexture.");
         return foundCameras;
     }
 }
